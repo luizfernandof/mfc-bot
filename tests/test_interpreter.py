@@ -226,6 +226,158 @@ def test_auto_create_category_uses_item_name_without_category_hint():
     assert mfc.created_categories == [("Gasolina", "EXPENSE")]
 
 
+def test_mentioned_payment_category_overrides_item_guess():
+    settings = make_settings(auto_create_category=True)
+    categories = [
+        {"id": 15, "name": "Alimentação", "type": "INCOME"},
+        {"id": 6, "name": "Cartão Caixa", "type": "EXPENSE"},
+        {"id": 2, "name": "Cartão Inter", "type": "EXPENSE"},
+        {"id": 13, "name": "Pix", "type": "EXPENSE"},
+        {"id": 16, "name": "Gasolina", "type": "EXPENSE"},
+        {"id": 4, "name": "Salário", "type": "INCOME"},
+    ]
+    interpreter, mfc, _, _ = make_interpreter(
+        categories=categories,
+        settings=settings,
+        intents=[
+            {
+                "action": "create_transaction",
+                "description": "Gasolina",
+                "amount": 50,
+                "type": "EXPENSE",
+                "category": "Gasolina",
+            }
+        ],
+    )
+    response = asyncio.run(
+        interpreter.handle_message(
+            "adicionar uma despesa de 50 reais no cartão caixa referente a gasolina",
+            "chat-1",
+        )
+    )
+
+    assert response.action == "create_transaction"
+    assert mfc.created_categories == []
+    assert len(mfc.created) == 1
+    assert mfc.created[0]["description"] == "Gasolina"
+    assert mfc.created[0]["categoryId"] == 6
+    assert "Cartão Caixa" in response.reply
+
+
+def test_mentioned_card_variants_map_to_existing_categories():
+    settings = make_settings(auto_create_category=True)
+    categories = [
+        {"id": 6, "name": "Cartão Caixa", "type": "EXPENSE"},
+        {"id": 2, "name": "Cartão Inter", "type": "EXPENSE"},
+        {"id": 13, "name": "Pix", "type": "EXPENSE"},
+        {"id": 4, "name": "Salário", "type": "INCOME"},
+    ]
+    interpreter, mfc, _, _ = make_interpreter(
+        categories=categories,
+        settings=settings,
+        intents=[
+            {
+                "action": "create_transaction",
+                "description": "Gasolina",
+                "amount": 50,
+                "type": "EXPENSE",
+                "category": "Gasolina",
+            },
+            {
+                "action": "create_transaction",
+                "description": "Mercado",
+                "amount": 40,
+                "type": "EXPENSE",
+                "category": "Mercado",
+            },
+            {
+                "action": "create_transaction",
+                "description": "Salário",
+                "amount": 3500,
+                "type": "INCOME",
+                "category": "Salário",
+            },
+        ],
+    )
+    first = asyncio.run(
+        interpreter.handle_message(
+            "Gastei 50 reais de gasolina no cartão do Inter", "chat-1"
+        )
+    )
+    second = asyncio.run(
+        interpreter.handle_message("Gastei 40 reais no mercado no pix", "chat-1")
+    )
+    third = asyncio.run(
+        interpreter.handle_message("Recebi 3500 de salário", "chat-1")
+    )
+
+    assert first.action == "create_transaction"
+    assert second.action == "create_transaction"
+    assert third.action == "create_transaction"
+    assert [tx["categoryId"] for tx in mfc.created] == [2, 13, 4]
+    assert mfc.created_categories == []
+
+
+def test_item_category_is_not_auto_created_when_account_uses_payment_categories():
+    settings = make_settings(auto_create_category=True)
+    categories = [
+        {"id": 6, "name": "Cartão Caixa", "type": "EXPENSE"},
+        {"id": 13, "name": "Pix", "type": "EXPENSE"},
+    ]
+    interpreter, mfc, _, storage = make_interpreter(
+        categories=categories,
+        settings=settings,
+        intents=[
+            {
+                "action": "create_transaction",
+                "description": "Gasolina",
+                "amount": 50,
+                "type": "EXPENSE",
+                "category": "Gasolina",
+            }
+        ],
+    )
+    response = asyncio.run(
+        interpreter.handle_message("Gastei 50 reais de gasolina", "chat-1")
+    )
+
+    assert response.action == "choose_category"
+    assert "Cartão Caixa" in response.reply
+    assert mfc.created_categories == []
+    assert mfc.created == []
+    assert storage.get_json("pending:chat-1")["kind"] == "choose_category"
+
+
+def test_new_payment_category_can_still_be_auto_created():
+    settings = make_settings(auto_create_category=True)
+    categories = [
+        {"id": 6, "name": "Cartão Caixa", "type": "EXPENSE"},
+        {"id": 13, "name": "Pix", "type": "EXPENSE"},
+    ]
+    interpreter, mfc, _, _ = make_interpreter(
+        categories=categories,
+        settings=settings,
+        intents=[
+            {
+                "action": "create_transaction",
+                "description": "Gasolina",
+                "amount": 50,
+                "type": "EXPENSE",
+                "category": "Cartão Itaú",
+            }
+        ],
+    )
+    response = asyncio.run(
+        interpreter.handle_message(
+            "Gastei 50 reais de gasolina no cartão Itaú", "chat-1"
+        )
+    )
+
+    assert response.action == "create_transaction"
+    assert mfc.created_categories == [("Cartão Itaú", "EXPENSE")]
+    assert mfc.created[0]["categoryId"] == 14
+
+
 def test_category_with_same_name_and_other_type_asks_before_creating():
     settings = make_settings(auto_create_category=True)
     categories = [

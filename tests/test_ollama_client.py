@@ -76,6 +76,33 @@ def test_ollama_client_sends_schema_and_parses_json():
     assert "Gasolina - Posto Shell" in system_prompt
 
 
+def test_prompt_treats_cards_as_categories_when_account_uses_payment_methods():
+    from app.ollama_client import build_system_prompt
+
+    prompt = build_system_prompt(
+        today=date(2026, 12, 22),
+        weekday="terça-feira",
+        timezone="America/Sao_Paulo",
+        categories=[
+            {"id": 15, "name": "Alimentação", "type": "INCOME"},
+            {"id": 6, "name": "Cartão Caixa", "type": "EXPENSE"},
+            {"id": 2, "name": "Cartão Inter", "type": "EXPENSE"},
+            {"id": 13, "name": "Pix", "type": "EXPENSE"},
+            {"id": 4, "name": "Salário", "type": "INCOME"},
+        ],
+    )
+
+    assert "representam principalmente a forma de pagamento/conta/cartão" in prompt
+    assert (
+        '"adicionar uma despesa de 50 reais no cartão caixa referente a gasolina"'
+        in prompt
+    )
+    assert '"description":"Gasolina"' in prompt
+    assert '"category":"Cartão Caixa"' in prompt
+    assert '"category":"Pix"' in prompt
+    assert "NUNCA use o item como categoria" in prompt
+
+
 def test_ollama_http_error_raises_friendly_error():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(404, text="model not found")
@@ -114,6 +141,68 @@ def test_ollama_invalid_json_raises_friendly_error():
                 )
 
     asyncio.run(scenario())
+
+
+def test_mentioned_category_ranking_prefers_payment_category():
+    from app.categories import rank_mentioned_categories
+
+    categories = [
+        {"id": 6, "name": "Cartão Caixa", "type": "EXPENSE"},
+        {"id": 2, "name": "Cartão Inter", "type": "EXPENSE"},
+        {"id": 13, "name": "Pix", "type": "EXPENSE"},
+        {"id": 16, "name": "Gasolina", "type": "EXPENSE"},
+    ]
+
+    ranked = rank_mentioned_categories(
+        "despesa de 50 reais no cartão caixa referente a gasolina",
+        categories,
+        "EXPENSE",
+    )
+    assert [item["name"] for item in ranked] == ["Cartão Caixa", "Gasolina"]
+
+    ranked = rank_mentioned_categories(
+        "gastei 50 no cartão do Inter", categories, "EXPENSE"
+    )
+    assert ranked[0]["name"] == "Cartão Inter"
+
+    ranked = rank_mentioned_categories(
+        "paguei 40 no pix", categories, "EXPENSE"
+    )
+    assert ranked[0]["name"] == "Pix"
+
+    # "caixa" sozinho é ambíguo (caixa do mercado x Cartão Caixa).
+    ranked = rank_mentioned_categories(
+        "paguei 40 no caixa do mercado", categories, "EXPENSE"
+    )
+    assert all(item["name"] != "Cartão Caixa" for item in ranked)
+
+
+def test_mentioned_category_ranking_requires_same_type():
+    from app.categories import rank_mentioned_categories
+
+    categories = [
+        {"id": 15, "name": "Alimentação", "type": "INCOME"},
+        {"id": 6, "name": "Cartão Caixa", "type": "EXPENSE"},
+    ]
+
+    assert rank_mentioned_categories(
+        "recebi alimentação no cartão caixa", categories, "INCOME"
+    ) == [{"id": 15, "name": "Alimentação", "type": "INCOME"}]
+
+
+def test_creation_category_priority_helpers():
+    from app.categories import categories_use_payment_methods, is_payment_category
+
+    assert is_payment_category("Cartão Caixa")
+    assert is_payment_category("Cartão Inter")
+    assert is_payment_category("Pix")
+    assert not is_payment_category("Gasolina")
+    assert categories_use_payment_methods(
+        [{"name": "Cartão Caixa"}, {"name": "Gasolina"}]
+    )
+    assert not categories_use_payment_methods(
+        [{"name": "Alimentação"}, {"name": "Transporte"}]
+    )
 
 
 def test_parsed_intent_normalizes_user_friendly_values():

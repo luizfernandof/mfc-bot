@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 
+from app.categories import is_payment_category
 from app.formatting import normalize_text
 from app.schemas import ParsedIntent
 
@@ -194,29 +195,97 @@ def build_system_prompt(
                 return str(item["name"])
         return fallback
 
-    cat_gasolina = pick_category(
-        ["Gasolina", "Combustível", "Combustivel"], "EXPENSE", "Gasolina"
-    )
-    cat_tenis = pick_category(
-        ["Vestuário", "Vestuario", "Lazer"], "EXPENSE", "Vestuário"
-    )
-    cat_tv = pick_category(
-        ["Eletrônicos", "Eletronicos", "Lazer"], "EXPENSE", "Eletrônicos"
-    )
-    cat_moradia = pick_category(
-        ["Moradia", "Casa", "Aluguel"], "EXPENSE", "Moradia"
-    )
-    cat_mercado = pick_category(
-        ["Alimentação", "Alimentacao", "Mercado", "Casa"], "EXPENSE", "Mercado"
-    )
-    cat_farmacia = pick_category(
-        ["Farmácia", "Farmacia", "Saúde", "Saude"], "EXPENSE", "Farmácia"
-    )
-    cat_salario = pick_category(
-        ["Salário", "Salario", "Freelance"], "INCOME", "Salário"
-    )
+    payment_expenses = [
+        item
+        for item in categories
+        if item.get("type") == "EXPENSE"
+        and is_payment_category(str(item.get("name") or ""))
+    ]
+    income_categories = [
+        item for item in categories if item.get("type") == "INCOME"
+    ]
 
-    examples = f"""Exemplos (responda apenas o JSON):
+    if payment_expenses:
+        cat_card = str(payment_expenses[0].get("name"))
+        cat_card_2 = str(
+            (payment_expenses[1] if len(payment_expenses) > 1 else payment_expenses[0]).get(
+                "name"
+            )
+        )
+        cat_pix = next(
+            (
+                str(item.get("name"))
+                for item in payment_expenses
+                if "pix" in normalize_text(item.get("name"))
+            ),
+            cat_card_2,
+        )
+        cat_income = next(
+            (
+                str(item.get("name"))
+                for item in income_categories
+                if "salario" in normalize_text(item.get("name"))
+            ),
+            str(income_categories[0].get("name"))
+            if income_categories
+            else "Salário",
+        )
+        card_phrase = cat_card.lower()
+        card2_phrase = cat_card_2.lower()
+        second_phrase = (
+            "no cartão do Inter"
+            if normalize_text(cat_card_2) == "cartao inter"
+            else f"no {card2_phrase}"
+        )
+        category_context = (
+            "- As categorias são definidas pelo usuário e, nesta conta, "
+            "representam principalmente a forma de pagamento/conta/cartão "
+            '(ex.: "Cartão Caixa", "Cartão Inter", "Pix"). Elas NÃO são o tipo do gasto.\n'
+            '- Quando o usuário disser "no cartão caixa", "no Inter", "no Nubank", '
+            '"no pix" etc., category DEVE ser a categoria existente correspondente '
+            "e o item (gasolina, pão, mercado, almoço) vai em description.\n"
+            "- Nunca use o nome do item como categoria quando houver cartão/conta/"
+            "forma de pagamento citado."
+        )
+        examples = f"""Exemplos (responda apenas o JSON):
+- "adicionar uma despesa de 50 reais no {card_phrase} referente a gasolina" -> {{"action":"create_transaction","description":"Gasolina","amount":50,"date":"{today_iso}","type":"EXPENSE","category":"{cat_card}"}}
+- "Gastei 80 reais de gasolina no posto Shell {second_phrase}" -> {{"action":"create_transaction","description":"Gasolina - Posto Shell","amount":80,"date":"{today_iso}","type":"EXPENSE","category":"{cat_card_2}"}}
+- "Gastei 60 reais no mercado no {cat_pix.lower()}" -> {{"action":"create_transaction","description":"Mercado","amount":60,"date":"{today_iso}","type":"EXPENSE","category":"{cat_pix}"}}
+- "Paguei 25 reais de remédio na Farmácia {second_phrase}" -> {{"action":"create_transaction","description":"Remédio","amount":25,"date":"{today_iso}","type":"EXPENSE","category":"{cat_card_2}"}}
+- "Comprei um tênis de 300 reais em 3 vezes no {card2_phrase}" -> {{"action":"create_transaction","description":"Tênis","amount":300,"date":"{today_iso}","type":"EXPENSE","category":"{cat_card_2}","installments":3}}
+- "Comprei uma TV de 1200 em 10x no {card_phrase}" -> {{"action":"create_transaction","description":"TV","amount":1200,"date":"{today_iso}","type":"EXPENSE","category":"{cat_card}","installments":10}}
+- "Aluguel 1500 todo mês por 12 meses no {cat_pix.lower()}" -> {{"action":"create_transaction","description":"Aluguel","amount":1500,"date":"{today_iso}","type":"EXPENSE","category":"{cat_pix}","recurring":true,"occurrences":12}}
+- "Recebi 3500 de salário" -> {{"action":"create_transaction","description":"Salário","amount":3500,"date":"{today_iso}","type":"INCOME","category":"{cat_income}"}}
+"""
+    else:
+        cat_gasolina = pick_category(
+            ["Gasolina", "Combustível", "Combustivel"], "EXPENSE", "Gasolina"
+        )
+        cat_tenis = pick_category(
+            ["Vestuário", "Vestuario", "Lazer"], "EXPENSE", "Vestuário"
+        )
+        cat_tv = pick_category(
+            ["Eletrônicos", "Eletronicos", "Lazer"], "EXPENSE", "Eletrônicos"
+        )
+        cat_moradia = pick_category(
+            ["Moradia", "Casa", "Aluguel"], "EXPENSE", "Moradia"
+        )
+        cat_mercado = pick_category(
+            ["Alimentação", "Alimentacao", "Mercado", "Casa"], "EXPENSE", "Mercado"
+        )
+        cat_farmacia = pick_category(
+            ["Farmácia", "Farmacia", "Saúde", "Saude"], "EXPENSE", "Farmácia"
+        )
+        cat_salario = pick_category(
+            ["Salário", "Salario", "Freelance"], "INCOME", "Salário"
+        )
+        category_context = (
+            "- As categorias são definidas pelo usuário e podem representar temas "
+            "ou formas de pagamento. Se o usuário citar uma categoria existente ou "
+            "forma de pagamento, use-a; caso contrário, procure a categoria "
+            "existente que combine com o item."
+        )
+        examples = f"""Exemplos (responda apenas o JSON):
 - "Gastei 50 reais de gasolina no cartão do Inter" -> {{"action":"create_transaction","description":"Gasolina","amount":50,"date":"{today_iso}","type":"EXPENSE","category":"{cat_gasolina}"}}
 - "Gastei 80 reais de gasolina no posto Shell no cartão Inter" -> {{"action":"create_transaction","description":"Gasolina - Posto Shell","amount":80,"date":"{today_iso}","type":"EXPENSE","category":"{cat_gasolina}"}}
 - "Gastei 60 reais no mercado no cartão Nubank" -> {{"action":"create_transaction","description":"Mercado","amount":60,"date":"{today_iso}","type":"EXPENSE","category":"{cat_mercado}"}}
@@ -237,6 +306,7 @@ Contexto:
 - Amanhã: {tomorrow.isoformat()}
 - Categorias existentes (nome e tipo):
 {category_lines}
+{category_context}
 
 Ações possíveis:
 - create_transaction: registrar uma despesa ou receita.
@@ -260,7 +330,10 @@ Regras:
 3. PARCELAMENTO: "em 10x", "em 3 vezes", "3 parcelas", "parcelado em 3x" -> installments=N (só o campo installments; NUNCA inclua recurring nem occurrences). Em "comprei uma TV de 1200 em 10x", amount é o valor TOTAL (1200) e installments=10. Em "3 parcelas de 100" -> amount=300, installments=3. Parcelamento só existe para EXPENSE.
 4. RECORRÊNCIA: "todo mês", "mensal", "fixo", "assinatura" -> recurring=true e occurrences igual ao número de meses se informado (ex.: "por 12 meses" -> occurrences=12); se não informado, omita occurrences. NUNCA use recurring=true com installments>1.
 5. date deve ser YYYY-MM-DD. Se não houver data, use Hoje. Use Ontem/Amanhã do contexto quando o usuário disser "ontem"/"amanhã".
-6. category: procure na lista de categorias existentes uma que corresponda CLARAMENTE ao item/estabelecimento e que tenha o MESMO type da transação (ex.: "almoço" -> "Alimentação", se existir como EXPENSE; "ônibus" -> "Transporte", se existir como EXPENSE) e use o nome EXATO. NÃO coloque um item em categoria genérica por suposição: "gasolina" NÃO deve ir para "Transporte" se não existir categoria de combustível; nesse caso use "Gasolina" ou "Combustível" se existir, senão retorne "Gasolina" como sugestão de nova categoria. Se nenhuma categoria existente do mesmo tipo servir, retorne um nome curto para a nova categoria (ex.: "Gasolina"). NUNCA invente um id.
+6. category: escolha SEMPRE uma categoria existente da lista com o MESMO type da transação, usando o nome EXATO:
+   - Se o usuário citou cartão, conta, pix, dinheiro ou outra forma de pagamento/categoria existente (ex.: "no cartão caixa" -> "Cartão Caixa", "no cartão do Inter" -> "Cartão Inter", "no pix" -> "Pix", "no Nubank" -> "Cartão NuBank"), use essa categoria; o item comprado vai em description.
+   - Se citou uma forma de pagamento/categoria que não existe na lista, sugira um nome curto no mesmo padrão (ex.: "Cartão Itaú") para ser criada.
+   - Só use o nome do item como categoria se NENHUMA forma de pagamento/categoria foi citada e existir uma categoria existente que combine claramente com o item. NUNCA use o item como categoria quando houver cartão/conta/pix citado. NUNCA invente um id.
 7. description: coloque SOMENTE o item/produto/serviço e, apenas se o usuário informou, o estabelecimento/local, mantendo o nome como o usuário disse. Ex.: "gastei 50 reais de gasolina no cartão do Inter" -> "Gasolina" (forma de pagamento/banco NÃO entra); "gastei 80 reais de gasolina no posto Shell no cartão Inter" -> "Gasolina - Posto Shell"; "almoço no restaurante X" -> "Almoço - Restaurante X". NUNCA inclua cartão, banco, pix, débito/crédito, forma de pagamento, valor, parcelas ou verbos ("gastei", "comprei", "paguei"). Se o local não foi informado, não invente.
 8. Se faltar informação essencial (valor, tipo, descrição etc.), use reply com uma pergunta curta e objetiva em português.
 9. Para update_transaction/delete_transaction: se o usuário citar um ID (ex.: "#12", "transação 12", "número 12"), use transaction_id=12. Caso contrário, nunca invente transaction_id; use search com palavras da descrição e, se houver, date/month/year. Não use description para busca; search é para localizar, description é apenas a nova descrição ao renomear.

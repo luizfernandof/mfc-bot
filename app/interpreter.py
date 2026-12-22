@@ -5,6 +5,11 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
+from app.categories import (
+    categories_use_payment_methods,
+    dominant_mentioned_category,
+    is_payment_category,
+)
 from app.config import Settings
 from app.formatting import (
     brl,
@@ -248,6 +253,7 @@ class Interpreter:
             timezone=self.settings.timezone,
             categories=categories,
         )
+        intent = self._apply_mentioned_category(intent, text, categories)
 
         action = intent.action
         if action == "create_transaction":
@@ -267,6 +273,29 @@ class Interpreter:
 
         reply = intent.reply or HELP_TEXT
         return ChatResponse(reply=reply, action="unknown")
+
+    @staticmethod
+    def _apply_mentioned_category(
+        intent: ParsedIntent,
+        text: str,
+        categories: list[dict[str, Any]],
+    ) -> ParsedIntent:
+        """Prioriza a categoria de pagamento/categoria citada pelo usuário.
+
+        Modelos pequenos às vezes escolhem o item ("Gasolina") como categoria
+        mesmo quando o usuário disse "no cartão caixa". O texto do usuário
+        manda: se ele citou uma categoria existente (ex.: "Cartão Caixa",
+        "Pix", "Cartão Inter"), ela prevalece.
+        """
+        if intent.action != "create_transaction":
+            return intent
+        mention = dominant_mentioned_category(text, categories, intent.type)
+        if mention is None:
+            return intent
+        if intent.type is None:
+            intent.type = mention.get("type")
+        intent.category = str(mention.get("name"))
+        return intent
 
     # --- create --------------------------------------------------------
     async def _create_transaction(
@@ -385,8 +414,14 @@ class Interpreter:
                 if not name:
                     name = (description or "").split(" - ")[0].strip()
                 name = name.strip(" .,;:-")[:80] or "Outros"
-                category = await self.mfc.create_category(name, tx_type)
-            else:
+                # Em contas cujas categorias são cartões/contas/pix, não criar
+                # categoria a partir do item (ex.: "Gasolina"): pedir ao usuário
+                # que escolha uma categoria existente ou mande criar explicitamente.
+                if is_payment_category(name) or not categories_use_payment_methods(
+                    categories
+                ):
+                    category = await self.mfc.create_category(name, tx_type)
+            if category is None:
                 pending = {
                     "kind": "choose_category",
                     "description": description,
