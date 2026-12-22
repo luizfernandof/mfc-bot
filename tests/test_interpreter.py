@@ -226,6 +226,101 @@ def test_auto_create_category_uses_item_name_without_category_hint():
     assert mfc.created_categories == [("Gasolina", "EXPENSE")]
 
 
+def test_category_with_same_name_and_other_type_asks_before_creating():
+    settings = make_settings(auto_create_category=True)
+    categories = [
+        {"id": 1, "name": "Alimentação", "type": "INCOME"},
+        {"id": 2, "name": "Transporte", "type": "EXPENSE"},
+    ]
+    interpreter, mfc, _, storage = make_interpreter(
+        categories=categories,
+        settings=settings,
+        intents=[
+            {
+                "action": "create_transaction",
+                "description": "Pão",
+                "amount": 10,
+                "type": "EXPENSE",
+                "category": "Alimentação",
+            }
+        ],
+    )
+    first = asyncio.run(
+        interpreter.handle_message("comprei pão no cartão da caixa 10 reais", "chat-1")
+    )
+
+    assert first.action == "category_conflict"
+    assert "já existe" in first.reply
+    assert "receita" in first.reply and "despesa" in first.reply
+    assert mfc.created_categories == []
+    assert mfc.created == []
+    assert mfc.updated_categories == []
+    assert storage.get_json("pending:chat-1")["kind"] == "category_conflict"
+
+    done = asyncio.run(interpreter.handle_message("sim", "chat-1"))
+
+    assert done.action == "create_transaction"
+    assert "inserida" in done.reply
+    assert mfc.updated_categories == [(1, "Alimentação", "EXPENSE")]
+    assert mfc.created_categories == []
+    assert mfc.created[0]["categoryId"] == 1
+    assert mfc.created[0]["type"] == "EXPENSE"
+    assert mfc.categories[0]["type"] == "EXPENSE"
+    assert storage.get_json("pending:chat-1") is None
+
+
+def test_category_conflict_can_be_cancelled():
+    settings = make_settings(auto_create_category=True)
+    categories = [{"id": 1, "name": "Alimentação", "type": "INCOME"}]
+    interpreter, mfc, _, storage = make_interpreter(
+        categories=categories,
+        settings=settings,
+        intents=[
+            {
+                "action": "create_transaction",
+                "description": "Pão",
+                "amount": 10,
+                "type": "EXPENSE",
+                "category": "Alimentação",
+            }
+        ],
+    )
+    asyncio.run(interpreter.handle_message("comprei pão 10 reais", "chat-1"))
+    response = asyncio.run(interpreter.handle_message("não", "chat-1"))
+
+    assert response.action == "cancel"
+    assert mfc.updated_categories == []
+    assert mfc.created_categories == []
+    assert mfc.created == []
+    assert mfc.categories[0]["type"] == "INCOME"
+    assert storage.get_json("pending:chat-1") is None
+
+
+def test_existing_category_matches_ignoring_accents_and_case():
+    settings = make_settings(auto_create_category=True)
+    categories = [{"id": 1, "name": "Alimentação", "type": "EXPENSE"}]
+    interpreter, mfc, _, _ = make_interpreter(
+        categories=categories,
+        settings=settings,
+        intents=[
+            {
+                "action": "create_transaction",
+                "description": "Pão",
+                "amount": 10,
+                "type": "EXPENSE",
+                "category": "alimentacao",
+            }
+        ],
+    )
+    response = asyncio.run(
+        interpreter.handle_message("comprei pão 10 reais", "chat-1")
+    )
+
+    assert response.action == "create_transaction"
+    assert mfc.created_categories == []
+    assert mfc.created[0]["categoryId"] == 1
+
+
 def test_pending_category_can_be_cancelled():
     interpreter, mfc, _, storage = make_interpreter(
         intents=[

@@ -31,6 +31,7 @@ class FakeMFC:
         self.updated: list[tuple[int, dict[str, Any]]] = []
         self.deleted: list[tuple[int, str | None]] = []
         self.created_categories: list[tuple[str, str]] = []
+        self.updated_categories: list[tuple[int, str, str]] = []
         self._next_tx_id = max(
             (int(tx.get("id", 0)) for tx in self.transactions), default=0
         ) + 1
@@ -47,6 +48,17 @@ class FakeMFC:
         self._next_category_id += 1
         self.categories.append(category)
         return deepcopy(category)
+
+    async def update_category(
+        self, category_id: int, name: str, category_type: str
+    ) -> dict[str, Any]:
+        self.updated_categories.append((category_id, name, category_type))
+        for category in self.categories:
+            if int(category["id"]) == int(category_id):
+                category["name"] = name
+                category["type"] = category_type
+                return deepcopy(category)
+        raise MFCError("Categoria não encontrada", status_code=404)
 
     async def create_transaction(self, payload: dict[str, Any]) -> dict[str, Any]:
         self.created.append(deepcopy(payload))

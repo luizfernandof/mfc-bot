@@ -113,6 +113,38 @@ class Interpreter:
                 action="pending_confirm",
             )
 
+        if kind == "category_conflict":
+            if normalized in YES_WORDS:
+                self._clear_pending(chat_id)
+                category = await self.mfc.update_category(
+                    int(pending["category_id"]),
+                    str(pending["category_name"]),
+                    str(pending["type"]),
+                )
+                if not isinstance(category, dict) or not category.get("id"):
+                    category = {
+                        "id": int(pending["category_id"]),
+                        "name": str(pending["category_name"]),
+                        "type": pending["type"],
+                    }
+                return await self._create_with_category(
+                    self._pending_payload(pending, category), category
+                )
+            if normalized in NO_WORDS:
+                self._clear_pending(chat_id)
+                return ChatResponse(
+                    reply="Operação cancelada. Nenhuma categoria foi alterada.",
+                    action="cancel",
+                )
+            return ChatResponse(
+                reply=(
+                    "Há uma categoria com o tipo diferente aguardando confirmação. "
+                    "Responda SIM para alterar o tipo da categoria e lançar, "
+                    "ou NÃO para cancelar."
+                ),
+                action="category_conflict",
+            )
+
         if kind == "choose_category":
             if normalized in NO_WORDS:
                 self._clear_pending(chat_id)
@@ -315,6 +347,39 @@ class Interpreter:
             categories, intent.category, tx_type, description
         )
         if category is None:
+            conflict = self._find_category_conflict(
+                categories, intent.category, tx_type, description
+            )
+            if conflict is not None:
+                self._set_pending(
+                    chat_id,
+                    {
+                        "kind": "category_conflict",
+                        "description": description,
+                        "amount": str(amount),
+                        "date": tx_date.isoformat(),
+                        "type": tx_type,
+                        "installments": installments if installments > 1 else 1,
+                        "recurring": recurring,
+                        "occurrences": occurrences,
+                        "category_id": int(conflict["id"]),
+                        "category_name": str(conflict["name"]),
+                        "suggested": intent.category,
+                    },
+                )
+                current_type = conflict.get("type")
+                return ChatResponse(
+                    reply=(
+                        f"⚠️ A categoria '{conflict.get('name')}' já existe no MFC, "
+                        f"mas está cadastrada como {type_label(current_type)}.\n"
+                        f"Para lançar esta {type_label(tx_type)} usando essa "
+                        f"categoria, preciso alterar o tipo dela para "
+                        f"{type_label(tx_type)}.\n"
+                        "Responda SIM para alterar o tipo da categoria e lançar, "
+                        "ou NÃO para cancelar."
+                    ),
+                    action="category_conflict",
+                )
             if self.settings.auto_create_category:
                 name = (intent.category or "").strip()
                 if not name:
@@ -443,6 +508,23 @@ class Interpreter:
                 categories, intent.category, new_type, tx.get("description") or ""
             )
             if category is None:
+                conflict = self._find_category_conflict(
+                    categories,
+                    intent.category,
+                    new_type,
+                    tx.get("description") or "",
+                )
+                if conflict is not None:
+                    return ChatResponse(
+                        reply=(
+                            f"A categoria '{conflict.get('name')}' já existe no MFC, "
+                            f"mas está cadastrada como "
+                            f"{type_label(conflict.get('type'))} e a transação é "
+                            f"{type_label(new_type)}. Altere o tipo da categoria "
+                            "no MFC ou escolha outra categoria."
+                        ),
+                        action="clarify",
+                    )
                 candidates = [
                     item for item in categories if item.get("type") == new_type
                 ]
@@ -457,6 +539,22 @@ class Interpreter:
                 categories, tx.get("categoryName"), new_type
             )
             if category is None:
+                conflict = self._find_category_conflict(
+                    categories,
+                    tx.get("categoryName"),
+                    new_type,
+                    tx.get("description") or "",
+                )
+                if conflict is not None:
+                    return ChatResponse(
+                        reply=(
+                            f"Ao mudar o tipo da transação, a categoria "
+                            f"'{conflict.get('name')}' já existe como "
+                            f"{type_label(conflict.get('type'))}. Altere o tipo "
+                            "dela no MFC ou escolha outra categoria."
+                        ),
+                        action="clarify",
+                    )
                 candidates = [
                     item for item in categories if item.get("type") == new_type
                 ]
@@ -775,15 +873,27 @@ class Interpreter:
         tx_type: str,
         description: str,
     ) -> dict[str, Any] | None:
+        # Nome exato tem prioridade: se existir com o mesmo tipo, usa;
+        # se existir apenas com outro tipo, o chamador trata o conflito
+        # em vez de criar uma categoria duplicada.
+        normalized_hint = normalize_text(hint)
+        if normalized_hint:
+            exact = [
+                item
+                for item in categories
+                if normalize_text(item.get("name")) == normalized_hint
+            ]
+            if exact:
+                return next(
+                    (item for item in exact if item.get("type") == tx_type),
+                    None,
+                )
+
         candidates = [
             item for item in categories if item.get("type") == tx_type
         ]
-        normalized_hint = normalize_text(hint)
 
         if normalized_hint:
-            for item in candidates:
-                if normalize_text(item.get("name")) == normalized_hint:
-                    return item
             for item in candidates:
                 name = normalize_text(item.get("name"))
                 if len(name) >= 3 and (
@@ -796,6 +906,54 @@ class Interpreter:
             matches = [
                 item
                 for item in candidates
+                if len(normalize_text(item.get("name"))) >= 3
+                and normalize_text(item.get("name")) in normalized_description
+            ]
+            if matches:
+                return max(
+                    matches, key=lambda item: len(normalize_text(item.get("name")))
+                )
+        return None
+
+    @staticmethod
+    def _find_category_conflict(
+        categories: list[dict[str, Any]],
+        hint: str | None,
+        tx_type: str,
+        description: str,
+    ) -> dict[str, Any] | None:
+        """Categoria existente com o mesmo nome, porém de outro tipo."""
+        others = [
+            item for item in categories if item.get("type") != tx_type
+        ]
+        normalized_hint = normalize_text(hint)
+        if normalized_hint:
+            exact = [
+                item
+                for item in others
+                if normalize_text(item.get("name")) == normalized_hint
+            ]
+            if exact:
+                return exact[0]
+            fuzzy = [
+                item
+                for item in others
+                if len(normalize_text(item.get("name"))) >= 3
+                and (
+                    normalize_text(item.get("name")) in normalized_hint
+                    or normalized_hint in normalize_text(item.get("name"))
+                )
+            ]
+            if fuzzy:
+                return max(
+                    fuzzy, key=lambda item: len(normalize_text(item.get("name")))
+                )
+
+        normalized_description = normalize_text(description)
+        if normalized_description:
+            matches = [
+                item
+                for item in others
                 if len(normalize_text(item.get("name"))) >= 3
                 and normalize_text(item.get("name")) in normalized_description
             ]

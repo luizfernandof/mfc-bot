@@ -224,6 +224,15 @@ class MFCClient:
             json={"name": name, "type": category_type},
         )
 
+    async def update_category(
+        self, category_id: int, name: str, category_type: str
+    ) -> dict[str, Any]:
+        return await self._request(
+            "PUT",
+            f"/categories/{category_id}",
+            json={"name": name, "type": category_type},
+        )
+
     async def create_transaction(self, payload: dict[str, Any]) -> dict[str, Any]:
         return await self._request("POST", "/transactions", json=payload)
 

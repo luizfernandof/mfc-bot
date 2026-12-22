@@ -152,6 +152,42 @@ def test_connection_error_becomes_mfc_error():
     asyncio.run(scenario())
 
 
+def test_update_category_uses_put():
+    captured: list[tuple[str, str, dict]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/auth/login":
+            return httpx.Response(200, json={"accessToken": "a", "refreshToken": "r"})
+        if request.url.path == "/api/categories/7":
+            import json
+
+            captured.append(
+                (
+                    request.method,
+                    request.url.path,
+                    json.loads(request.content) if request.content else {},
+                )
+            )
+            return httpx.Response(
+                200, json={"id": 7, "name": "Alimentação", "type": "EXPENSE"}
+            )
+        return httpx.Response(500)
+
+    async def scenario():
+        storage = Storage(":memory:")
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            mfc = MFCClient(
+                "http://mfc/api", "e", "p", storage, http_client=client
+            )
+            return await mfc.update_category(7, "Alimentação", "EXPENSE")
+
+    result = asyncio.run(scenario())
+    assert result["type"] == "EXPENSE"
+    assert captured == [
+        ("PUT", "/api/categories/7", {"name": "Alimentação", "type": "EXPENSE"})
+    ]
+
+
 def test_delete_scopes_build_correct_paths():
     paths: list[str] = []
 
