@@ -1,0 +1,13 @@
+# Override opcional para usar GPU NVIDIA no Ollama da VM.
+# Requer nvidia-container-toolkit configurado no Docker da VM.
+# Uso:
+#   docker compose -f docker-compose.remote.yml -f docker-compose.gpu.yml up -d --build
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

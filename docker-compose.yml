@@ -1,0 +1,55 @@
+services:
+  mfc-api:
+    build: .
+    image: mfc-bot:local
+    container_name: mfc-api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_PATH: /data/mfc_bot.db
+    volumes:
+      - mfc_bot_data:/data
+    expose:
+      - "8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - mfc
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  mfc-bot:
+    image: mfc-bot:local
+    build: .
+    container_name: mfc-bot
+    restart: unless-stopped
+    command: ["python", "-m", "app.bot"]
+    env_file: .env
+    environment:
+      BOT_API_URL: http://mfc-api:8000
+      BOT_OFFSET_FILE: /data/bot_offset.txt
+    volumes:
+      - mfc_bot_data:/data
+    depends_on:
+      mfc-api:
+        condition: service_healthy
+    networks:
+      - mfc
+
+volumes:
+  mfc_bot_data:
+
+networks:
+  mfc:
+    name: ${MFC_DOCKER_NETWORK:-mfc-net}
+    external: true

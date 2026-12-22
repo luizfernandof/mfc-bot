@@ -1,0 +1,33 @@
+# Ambiente local de teste: sobe o Ollama na mesma rede do MFC usando CPU.
+# Uso: docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: mfc-ollama
+    restart: unless-stopped
+    environment:
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_CONTEXT_LENGTH: "4096"
+    volumes:
+      - mfc_ollama_data:/root/.ollama
+    networks:
+      - mfc
+    # Simula os 2 vCPUs do homelab; remova para usar todos os cores da máquina.
+    cpus: 2.0
+    # Se o Docker tiver nvidia-container-toolkit configurado, descomente para GPU:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+volumes:
+  mfc_ollama_data:
+
+networks:
+  mfc:
+    name: ${MFC_DOCKER_NETWORK:-mfc-net}
+    external: true
