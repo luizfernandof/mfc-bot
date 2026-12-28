@@ -32,6 +32,8 @@ class FakeMFC:
         self.deleted: list[tuple[int, str | None]] = []
         self.created_categories: list[tuple[str, str]] = []
         self.updated_categories: list[tuple[int, str, str]] = []
+        self.list_calls: list[dict[str, Any]] = []
+        self.summary_calls: list[tuple[int, int]] = []
         self._next_tx_id = max(
             (int(tx.get("id", 0)) for tx in self.transactions), default=0
         ) + 1
@@ -80,6 +82,7 @@ class FakeMFC:
         return deepcopy(tx)
 
     async def list_transactions(self, **params: Any) -> dict[str, Any]:
+        self.list_calls.append(deepcopy(params))
         content = list(self.transactions)
         search = params.get("search")
         if search:
@@ -143,6 +146,7 @@ class FakeMFC:
             ]
 
     async def dashboard_summary(self, month: int, year: int) -> dict[str, Any]:
+        self.summary_calls.append((month, year))
         return {
             "totalIncome": Decimal("3500.00"),
             "totalExpense": Decimal("1200.50"),

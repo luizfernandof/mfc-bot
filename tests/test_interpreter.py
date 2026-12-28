@@ -715,6 +715,72 @@ def test_summary():
     assert "Transporte" in response.reply
 
 
+def test_fast_summary_does_not_call_llm():
+    interpreter, mfc, ollama, _ = make_interpreter()
+    response = asyncio.run(interpreter.handle_message("RESUMO", "chat-1"))
+
+    assert response.action == "summary"
+    assert "Resumo 12/2026" in response.reply
+    assert mfc.summary_calls == [(12, 2026)]
+    assert ollama.calls == []
+
+
+def test_fast_summary_with_month_and_year_does_not_call_llm():
+    interpreter, mfc, ollama, _ = make_interpreter()
+    response = asyncio.run(
+        interpreter.handle_message("RESUMO DEZEMBRO 2027", "chat-1")
+    )
+
+    assert response.action == "summary"
+    assert "Resumo 12/2027" in response.reply
+    assert mfc.summary_calls == [(12, 2027)]
+    assert ollama.calls == []
+
+
+def test_fast_monthly_expenses_does_not_call_llm():
+    transactions = [
+        {
+            "id": 1,
+            "description": "Mercado",
+            "amount": 200,
+            "date": "2026-12-05",
+            "type": "EXPENSE",
+            "categoryName": "Cartão Caixa",
+        },
+        {
+            "id": 2,
+            "description": "Salário",
+            "amount": 3500,
+            "date": "2026-12-05",
+            "type": "INCOME",
+            "categoryName": "Salário",
+        },
+        {
+            "id": 3,
+            "description": "Gasolina",
+            "amount": 50,
+            "date": "2026-11-20",
+            "type": "EXPENSE",
+            "categoryName": "Cartão Inter",
+        },
+    ]
+    interpreter, mfc, ollama, _ = make_interpreter(transactions=transactions)
+    response = asyncio.run(
+        interpreter.handle_message(
+            "QUAIS FORAM AS DESPESAS DESSE MES", "chat-1"
+        )
+    )
+
+    assert response.action == "list_transactions"
+    assert "Mercado" in response.reply
+    assert "Salário" not in response.reply
+    assert "Gasolina" not in response.reply
+    assert mfc.list_calls == [
+        {"size": 10, "sort": "date,desc", "type": "EXPENSE", "month": 12, "year": 2026}
+    ]
+    assert ollama.calls == []
+
+
 def test_default_settings_auto_create_category():
     from app.config import Settings
 

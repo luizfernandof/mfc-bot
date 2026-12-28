@@ -11,6 +11,7 @@ from app.categories import (
     is_payment_category,
 )
 from app.config import Settings
+from app.fast_intent import parse_fast_intent
 from app.formatting import (
     brl,
     fmt_date,
@@ -72,6 +73,15 @@ class Interpreter:
                 pending_response = await self._handle_pending(pending, text, chat_id)
                 if pending_response is not None:
                     return pending_response
+
+            today = self._now().date()
+            fast_intent = parse_fast_intent(text, today)
+            if fast_intent is not None:
+                if fast_intent.action == "summary":
+                    return await self._summary(fast_intent, today)
+                if fast_intent.action == "list_transactions":
+                    return await self._list_transactions(fast_intent, today)
+
             return await self._interpret(text, chat_id)
         except MFCError as exc:
             return ChatResponse(
