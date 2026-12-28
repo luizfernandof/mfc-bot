@@ -5,6 +5,8 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+SEPARATOR = "━━━━━━━━━━━━━━━━━━━━"
+
 
 def normalize_text(value: str | None) -> str:
     if not value:
@@ -40,13 +42,32 @@ def type_label(value: str | None) -> str:
     return "receita" if value == "INCOME" else "despesa"
 
 
+def type_icon(value: str | None) -> str:
+    return "💰" if value == "INCOME" else "💸"
+
+
 def format_transaction_line(tx: dict[str, Any]) -> str:
     tx_id = tx.get("id", "?")
     tx_date = fmt_date(tx.get("date"))
     description = tx.get("description") or "-"
     amount = brl(tx.get("amount"))
     category = tx.get("categoryName") or tx.get("category") or "-"
+    icon = type_icon(tx.get("type"))
     return (
-        f"#{tx_id} | {tx_date} | {description} | {amount} | "
-        f"{category} ({type_label(tx.get('type'))})"
+        f"{icon} #{tx_id} | {tx_date} | {description} | {amount} | "
+        f"🏷️ {category} ({type_label(tx.get('type'))})"
+    )
+
+
+def format_transaction_card(tx: dict[str, Any]) -> str:
+    tx_id = tx.get("id", "?")
+    tx_date = fmt_date(tx.get("date"))
+    description = tx.get("description") or "-"
+    amount = brl(tx.get("amount"))
+    category = tx.get("categoryName") or tx.get("category") or "-"
+    icon = type_icon(tx.get("type"))
+    return (
+        f"{icon} #{tx_id} • {tx_date} • {amount}\n"
+        f"   📝 {description}\n"
+        f"   🏷️ {category} • {type_label(tx.get('type'))}"
     )

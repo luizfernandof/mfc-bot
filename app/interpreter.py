@@ -13,10 +13,13 @@ from app.categories import (
 from app.config import Settings
 from app.fast_intent import parse_fast_intent
 from app.formatting import (
+    SEPARATOR,
     brl,
     fmt_date,
+    format_transaction_card,
     format_transaction_line,
     normalize_text,
+    type_icon,
     type_label,
 )
 from app.mfc_client import MFCClient, MFCError
@@ -25,16 +28,17 @@ from app.schemas import ChatResponse, ParsedIntent
 from app.storage import Storage
 
 HELP_TEXT = (
-    "Posso registrar e consultar suas finanças no MFC. Exemplos:\n"
-    "• Gastei 50 reais com gasolina no Inter\n"
-    "• Comprei uma TV de 1200 em 10x no cartão\n"
-    "• Recebi 3500 de salário\n"
-    "• Aluguel 1500 todo mês por 12 meses\n"
-    "• Liste meus gastos de dezembro\n"
-    "• Resumo do mês\n"
-    "• Altere a transação #12 para 60 reais\n"
-    "• Exclua a transação #12\n"
-    "• Crie a categoria Gasolina (despesa)"
+    "🤖 Posso registrar e consultar suas finanças no MFC. Exemplos:\n"
+    "💸 Gastei 50 reais com gasolina no cartão Inter\n"
+    "💳 Comprei uma TV de 1200 em 10x no cartão Caixa\n"
+    "💰 Recebi 3500 de salário\n"
+    "🔁 Aluguel 1500 todo mês por 12 meses\n"
+    "📄 Quais foram as despesas desse mês\n"
+    "📊 Resumo\n"
+    "📊 Resumo de dezembro\n"
+    "✏️ Altere a transação #12 para 60 reais\n"
+    "🗑️ Exclua a transação #12\n"
+    "🏷️ Crie a categoria Gasolina (despesa)"
 )
 
 YES_WORDS = {"sim", "s", "confirmar", "confirmo", "pode", "ok", "isso", "yes", "y"}
@@ -230,8 +234,9 @@ class Interpreter:
         if action == "update_transaction":
             tx = await self.mfc.update_transaction(int(tx_id), pending["payload"])
             reply = (
-                f"✅ Transação atualizada: {format_transaction_line(tx)}\n"
-                f"ID: #{tx.get('id')}"
+                "✅ Transação atualizada!\n"
+                f"{SEPARATOR}\n"
+                f"{format_transaction_line(tx)}"
             )
             return ChatResponse(reply=reply, action="update_transaction")
 
@@ -472,30 +477,41 @@ class Interpreter:
         tx = await self.mfc.create_transaction(payload)
         tx_type = payload["type"]
         label = "Despesa" if tx_type == "EXPENSE" else "Receita"
+        icon = type_icon(tx_type)
         installments = payload.get("installments") or 1
         recurring = payload.get("recurring")
         occurrences = payload.get("occurrences")
+        category_name = tx.get("categoryName") or category.get("name") or "-"
+        description = tx.get("description") or payload.get("description") or "-"
 
         if installments > 1:
-            reply = (
-                f"✅ {label} parcelada inserida #{tx.get('id')}: "
-                f"{tx.get('description')} — total {brl(payload['amount'])} em "
-                f"{installments}x (1ª parcela {brl(tx.get('amount'))} em "
-                f"{fmt_date(tx.get('date'))}) | "
-                f"{tx.get('categoryName') or category.get('name')}"
+            header = f"✅ {label} parcelada inserida #{tx.get('id')}"
+            details = (
+                f"📝 Descrição: {description}\n"
+                f"🏷️ Categoria: {category_name}\n"
+                f"{icon} Total: {brl(payload['amount'])}\n"
+                f"💳 Parcelas: {installments}x "
+                f"(1ª de {brl(tx.get('amount'))})\n"
+                f"📅 1ª parcela: {fmt_date(tx.get('date'))}"
             )
         elif recurring:
-            reply = (
-                f"✅ {label} recorrente inserida #{tx.get('id')}: "
-                f"{tx.get('description')} — {brl(payload['amount'])} x "
-                f"{occurrences} | {tx.get('categoryName') or category.get('name')}"
+            header = f"✅ {label} recorrente inserida #{tx.get('id')}"
+            details = (
+                f"📝 Descrição: {description}\n"
+                f"🏷️ Categoria: {category_name}\n"
+                f"{icon} Valor: {brl(payload['amount'])}\n"
+                f"🔁 Ocorrências: {occurrences}\n"
+                f"📅 Início: {fmt_date(tx.get('date'))}"
             )
         else:
-            reply = (
-                f"✅ {label} inserida #{tx.get('id')}: {tx.get('description')} — "
-                f"{brl(tx.get('amount'))} em {fmt_date(tx.get('date'))} | "
-                f"{tx.get('categoryName') or category.get('name')}"
+            header = f"✅ {label} inserida #{tx.get('id')}"
+            details = (
+                f"📝 Descrição: {description}\n"
+                f"🏷️ Categoria: {category_name}\n"
+                f"{icon} Valor: {brl(tx.get('amount'))}\n"
+                f"📅 Data: {fmt_date(tx.get('date'))}"
             )
+        reply = f"{header}\n{SEPARATOR}\n{details}"
         return ChatResponse(reply=reply, action="create_transaction")
 
     def _category_prompt(
@@ -509,23 +525,25 @@ class Interpreter:
         kind = "despesa" if tx_type == "EXPENSE" else "receita"
         names = [str(item.get("name")) for item in candidates]
         if names:
-            shown = ", ".join(names[:25])
+            shown_items = names[:25]
+            options_text = f"🏷️ Categorias de {kind} disponíveis:\n" + "\n".join(
+                f"• {name}" for name in shown_items
+            )
             if len(names) > 25:
-                shown += ", ..."
-            options_text = f"Categorias de {kind} disponíveis: {shown}."
+                options_text += "\n• ..."
         else:
-            options_text = f"Não há categorias de {kind} cadastradas."
+            options_text = f"🏷️ Não há categorias de {kind} cadastradas."
 
         if invalid:
-            header = "Não encontrei essa categoria."
+            header = "⚠️ Não encontrei essa categoria."
         elif suggested:
-            header = f"Não encontrei a categoria '{suggested}'."
+            header = f"⚠️ Não encontrei a categoria '{suggested}'."
         else:
-            header = "Não consegui identificar a categoria."
+            header = "⚠️ Não consegui identificar a categoria."
 
         return (
-            f"{header}\n{options_text}\n"
-            "Responda com o nome de uma categoria existente ou "
+            f"{header}\n{options_text}\n\n"
+            "✍️ Responda com o nome de uma categoria existente ou "
             "'criar <nome>' para criar uma nova (ou 'cancelar')."
         )
 
@@ -644,16 +662,20 @@ class Interpreter:
             "occurrences": None,
         }
 
-        after_line = (
-            f"#{tx.get('id')} | {fmt_date(new_date)} | {new_description} | "
-            f"{brl(normalized_amount)} | {category.get('name')} "
-            f"({type_label(new_type)})"
-        )
+        after_tx = {
+            "id": tx.get("id"),
+            "date": new_date,
+            "description": new_description,
+            "amount": normalized_amount,
+            "categoryName": category.get("name"),
+            "type": new_type,
+        }
         preview = (
-            f"Confirma a alteração da transação #{tx.get('id')}?\n"
-            f"De: {format_transaction_line(tx)}\n"
-            f"Para: {after_line}\n"
-            "Responda SIM para confirmar ou NÃO para cancelar."
+            f"✏️ Confirma a alteração da transação #{tx.get('id')}?\n"
+            f"{SEPARATOR}\n"
+            f"🔴 Antes:\n{format_transaction_line(tx)}\n\n"
+            f"🟢 Depois:\n{format_transaction_line(after_tx)}\n\n"
+            "✅ Responda SIM para confirmar ou ❌ NÃO para cancelar."
         )
         self._set_pending(
             chat_id,
@@ -683,9 +705,10 @@ class Interpreter:
             what = "esta transação"
 
         preview = (
-            f"Confirma a exclusão de {what}?\n"
-            f"{format_transaction_line(tx)}\n"
-            "Responda SIM para confirmar ou NÃO para cancelar."
+            f"🗑️ Confirma a exclusão de {what}?\n"
+            f"{SEPARATOR}\n"
+            f"{format_transaction_line(tx)}\n\n"
+            "✅ Responda SIM para confirmar ou ❌ NÃO para cancelar."
         )
         self._set_pending(
             chat_id,
@@ -707,7 +730,7 @@ class Interpreter:
             except MFCError as exc:
                 if exc.status_code == 404:
                     return ChatResponse(
-                        reply=f"Transação #{intent.transaction_id} não encontrada.",
+                        reply=f"🔍 Transação #{intent.transaction_id} não encontrada.",
                         action="not_found",
                         ok=False,
                     )
@@ -749,23 +772,26 @@ class Interpreter:
         if total == 0:
             return ChatResponse(
                 reply=(
-                    "Não encontrei nenhuma transação com esses dados. "
+                    "🔍 Não encontrei nenhuma transação com esses dados. "
                     "Informe o ID (#) ou mais detalhes."
                 ),
                 action="not_found",
                 ok=False,
             )
         if total > 1:
-            lines = [format_transaction_line(tx) for tx in content[:5]]
+            lines = [format_transaction_card(tx) for tx in content[:5]]
             extra = (
-                f"\n... e mais {total - len(lines)}."
+                f"\n\n📌 ... e mais {total - len(lines)}."
                 if total > len(lines)
                 else ""
             )
             return ChatResponse(
                 reply=(
-                    "Encontrei mais de uma transação. Informe o ID (#) ou "
-                    "detalhe melhor:\n" + "\n".join(lines) + extra
+                    "⚠️ Encontrei mais de uma transação. Informe o ID (#) ou "
+                    "detalhe melhor:\n"
+                    f"{SEPARATOR}\n"
+                    + "\n\n".join(lines)
+                    + extra
                 ),
                 action="ambiguous",
                 ok=False,
@@ -801,18 +827,35 @@ class Interpreter:
 
         if not content:
             return ChatResponse(
-                reply="Nenhuma transação encontrada.", action="list_transactions"
+                reply="🔍 Nenhuma transação encontrada para esse período/filtro.",
+                action="list_transactions",
             )
 
-        lines = [format_transaction_line(tx) for tx in content]
-        header = f"📄 Transações encontradas ({total}):"
+        if intent.type == "EXPENSE":
+            title = "💸 Despesas"
+        elif intent.type == "INCOME":
+            title = "💰 Receitas"
+        else:
+            title = "📄 Transações"
+        month, year = intent.month, intent.year
+        if month and not year:
+            year = today.year
+        if month and year:
+            title += f" — {month:02d}/{year}"
+        elif year:
+            title += f" — {year}"
+
+        qty_label = "transação encontrada" if total == 1 else "transações encontradas"
+        cards = [format_transaction_card(tx) for tx in content]
+        body = "\n\n".join(cards)
         footer = ""
-        if total > len(lines):
-            footer = f"\nMostrando {len(lines)} de {total}."
-        return ChatResponse(
-            reply=header + "\n" + "\n".join(lines) + footer,
-            action="list_transactions",
+        if total > len(content):
+            footer = f"\n\n📌 Mostrando {len(content)} de {total}."
+        reply = (
+            f"{title}\n{SEPARATOR}\n🔎 {total} {qty_label}\n\n"
+            f"{body}{footer}"
         )
+        return ChatResponse(reply=reply, action="list_transactions")
 
     async def _summary(self, intent: ParsedIntent, today: date) -> ChatResponse:
         month = intent.month or today.month
@@ -820,16 +863,27 @@ class Interpreter:
         data = await self.mfc.dashboard_summary(month, year)
         lines = [
             f"📊 Resumo {month:02d}/{year}",
-            f"Entradas: {brl(data.get('totalIncome'))}",
-            f"Saídas: {brl(data.get('totalExpense'))}",
-            f"Saldo: {brl(data.get('balance'))}",
+            SEPARATOR,
+            f"💰 Entradas: {brl(data.get('totalIncome'))}",
+            f"💸 Saídas: {brl(data.get('totalExpense'))}",
+            f"⚖️ Saldo: {brl(data.get('balance'))}",
         ]
         categories = data.get("expenseByCategory") or []
         if categories:
-            lines.append("Maiores gastos:")
-            for item in categories[:5]:
+            def category_total(item: dict[str, Any]) -> Decimal:
+                try:
+                    return Decimal(str(item.get("total") or 0))
+                except (InvalidOperation, ValueError):
+                    return Decimal("0")
+
+            ranked = sorted(categories, key=category_total, reverse=True)
+            lines.append("")
+            lines.append("🏷️ Maiores gastos:")
+            medals = ["🥇", "🥈", "🥉"]
+            for index, item in enumerate(ranked[:5]):
+                icon = medals[index] if index < len(medals) else "•"
                 lines.append(
-                    f"• {item.get('category') or item.get('categoryName')}: "
+                    f"{icon} {item.get('category') or item.get('categoryName')}: "
                     f"{brl(item.get('total'))}"
                 )
         return ChatResponse(reply="\n".join(lines), action="summary")
@@ -845,8 +899,10 @@ class Interpreter:
         category = await self.mfc.create_category(name, tx_type)
         return ChatResponse(
             reply=(
-                f"✅ Categoria criada: {category.get('name')} "
-                f"({type_label(category.get('type') or tx_type)})."
+                "✅ Categoria criada!\n"
+                f"{SEPARATOR}\n"
+                f"🏷️ Nome: {category.get('name')}\n"
+                f"🔖 Tipo: {type_label(category.get('type') or tx_type)}"
             ),
             action="create_category",
         )

@@ -30,6 +30,7 @@ def test_fast_summary_month_name_current_year():
 def test_fast_summary_month_and_explicit_year():
     for text in (
         "RESUMO DEZEMBRO 2027",
+        "Resumo Janeiro/2027",
         "resumo de dezembro de 2027",
         "resumo dezembro/2027",
         "resumo 12/2027",
@@ -38,7 +39,10 @@ def test_fast_summary_month_and_explicit_year():
         intent = parse_fast_intent(text, TODAY)
         assert intent is not None, text
         assert intent.action == "summary", text
-        assert intent.month == 12, text
+        if text == "Resumo Janeiro/2027":
+            assert intent.month == 1, text
+        else:
+            assert intent.month == 12, text
         assert intent.year == 2027, text
 
 

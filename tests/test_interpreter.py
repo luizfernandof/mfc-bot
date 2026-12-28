@@ -721,7 +721,11 @@ def test_fast_summary_does_not_call_llm():
 
     assert response.action == "summary"
     assert "Resumo 12/2026" in response.reply
-    assert mfc.summary_calls == [(12, 2026)]
+    assert "━━━━━━━━━━━━━━━━━━━━" in response.reply
+    assert "💰 Entradas:" in response.reply
+    assert "💸 Saídas:" in response.reply
+    assert "⚖️ Saldo:" in response.reply
+    assert "🏷️ Maiores gastos:" in response.reply
     assert ollama.calls == []
 
 
@@ -734,6 +738,14 @@ def test_fast_summary_with_month_and_year_does_not_call_llm():
     assert response.action == "summary"
     assert "Resumo 12/2027" in response.reply
     assert mfc.summary_calls == [(12, 2027)]
+    assert ollama.calls == []
+
+    response = asyncio.run(
+        interpreter.handle_message("Resumo Janeiro/2027", "chat-1")
+    )
+    assert response.action == "summary"
+    assert "Resumo 01/2027" in response.reply
+    assert mfc.summary_calls[-1] == (1, 2027)
     assert ollama.calls == []
 
 
@@ -772,6 +784,8 @@ def test_fast_monthly_expenses_does_not_call_llm():
     )
 
     assert response.action == "list_transactions"
+    assert "💸 Despesas — 12/2026" in response.reply
+    assert "🔎 1 transação encontrada" in response.reply
     assert "Mercado" in response.reply
     assert "Salário" not in response.reply
     assert "Gasolina" not in response.reply
@@ -779,6 +793,28 @@ def test_fast_monthly_expenses_does_not_call_llm():
         {"size": 10, "sort": "date,desc", "type": "EXPENSE", "month": 12, "year": 2026}
     ]
     assert ollama.calls == []
+
+
+def test_summary_lists_biggest_expenses_in_descending_order():
+    interpreter, mfc, _, _ = make_interpreter()
+
+    async def fake_summary(month: int, year: int) -> dict:
+        return {
+            "totalIncome": 0,
+            "totalExpense": 1000,
+            "balance": -1000,
+            "expenseByCategory": [
+                {"category": "Pequeno", "total": 100},
+                {"category": "Maior", "total": 700},
+                {"category": "Médio", "total": 200},
+            ],
+        }
+
+    mfc.dashboard_summary = fake_summary  # type: ignore[method-assign]
+    response = asyncio.run(interpreter.handle_message("RESUMO", "chat-1"))
+
+    assert response.reply.index("🥇 Maior") < response.reply.index("🥈 Médio")
+    assert response.reply.index("🥈 Médio") < response.reply.index("🥉 Pequeno")
 
 
 def test_default_settings_auto_create_category():
