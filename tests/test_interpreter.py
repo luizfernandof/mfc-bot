@@ -790,8 +790,44 @@ def test_fast_monthly_expenses_does_not_call_llm():
     assert "Salário" not in response.reply
     assert "Gasolina" not in response.reply
     assert mfc.list_calls == [
-        {"size": 10, "sort": "date,desc", "type": "EXPENSE", "month": 12, "year": 2026}
+        {
+            "size": 10,
+            "sort": "date,desc",
+            "type": "EXPENSE",
+            "month": 12,
+            "year": 2026,
+            "page": 0,
+        }
     ]
+    assert ollama.calls == []
+
+
+def test_list_transactions_fetches_all_pages():
+    transactions = [
+        {
+            "id": index,
+            "description": f"Despesa {index}",
+            "amount": 10,
+            "date": f"2026-12-{index:02d}",
+            "type": "EXPENSE",
+            "categoryName": "Cartão Caixa",
+        }
+        for index in range(1, 23)
+    ]
+    interpreter, mfc, ollama, _ = make_interpreter(transactions=transactions)
+
+    response = asyncio.run(
+        interpreter.handle_message(
+            "QUAIS FORAM AS DESPESAS DESSE MES", "chat-1"
+        )
+    )
+
+    assert response.action == "list_transactions"
+    assert "🔎 22 transações encontradas" in response.reply
+    assert "Despesa 1" in response.reply
+    assert "Despesa 22" in response.reply
+    assert "Mostrando" not in response.reply
+    assert [call["page"] for call in mfc.list_calls] == [0, 1, 2]
     assert ollama.calls == []
 
 

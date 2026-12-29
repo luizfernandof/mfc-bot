@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     database_path: str = "/data/mfc_bot.db"
     timezone: str = "America/Sao_Paulo"
     auto_create_category: bool = True
-    max_list_results: int = 10
+    max_list_results: int = 100
 
     @property
     def allowed_chat_ids(self) -> set[str]:

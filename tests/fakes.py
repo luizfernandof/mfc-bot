@@ -106,7 +106,19 @@ class FakeMFC:
         content.sort(key=lambda tx: tx.get("date", ""), reverse=True)
         total = len(content)
         size = int(params.get("size") or total or 10)
-        return {"content": deepcopy(content[:size]), "totalElements": total}
+        page_number = int(params.get("page") or 0)
+        start = page_number * size
+        total_pages = (total + size - 1) // size if total else 0
+        return {
+            "content": deepcopy(content[start : start + size]),
+            "totalElements": total,
+            "page": {
+                "size": size,
+                "number": page_number,
+                "totalElements": total,
+                "totalPages": total_pages,
+            },
+        }
 
     async def get_transaction(self, transaction_id: int) -> dict[str, Any]:
         for tx in self.transactions:

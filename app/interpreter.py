@@ -802,8 +802,9 @@ class Interpreter:
     async def _list_transactions(
         self, intent: ParsedIntent, today: date
     ) -> ChatResponse:
+        page_size = max(1, int(self.settings.max_list_results))
         params: dict[str, Any] = {
-            "size": max(1, int(self.settings.max_list_results)),
+            "size": page_size,
             "sort": "date,desc",
         }
         if intent.search:
@@ -821,9 +822,24 @@ class Interpreter:
             params["startDate"] = f"{year}-01-01"
             params["endDate"] = f"{year}-12-31"
 
-        page = await self.mfc.list_transactions(**params)
-        content = page.get("content") or []
-        total = int(page.get("totalElements") or len(content))
+        content: list[dict[str, Any]] = []
+        total = 0
+        page_number = 0
+        # Percorre todas as páginas da API para não cortar a lista no tamanho
+        # de uma página (ex.: 22 despesas em dezembro com páginas de 10).
+        while page_number < 100:
+            page = await self.mfc.list_transactions(**params, page=page_number)
+            chunk = page.get("content") or []
+            content.extend(chunk)
+            total = int(page.get("totalElements") or len(content))
+            page_info = page.get("page") or {}
+            total_pages = page_info.get("totalPages")
+            if total_pages is not None:
+                if not chunk or page_number + 1 >= int(total_pages):
+                    break
+            elif not chunk or len(content) >= total:
+                break
+            page_number += 1
 
         if not content:
             return ChatResponse(
