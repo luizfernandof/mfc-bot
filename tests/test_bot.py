@@ -157,6 +157,32 @@ def test_processing_message_falls_back_to_new_message_when_edit_fails():
     ]
 
 
+def test_table_message_is_sent_as_html_preformatted():
+    sent: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/sendMessage"):
+            sent.append(json.loads(request.content))
+            return httpx.Response(200, json={"ok": True, "result": {"message_id": 1}})
+        if request.url.path.endswith("/editMessageText"):
+            return httpx.Response(400, json={"ok": False})
+        return httpx.Response(200, json={"ok": True, "result": True})
+
+    async def scenario():
+        settings = make_settings(
+            telegram_bot_token="123:token",
+            telegram_allowed_chat_ids="999",
+            bot_api_url="http://api",
+        )
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            bot = TelegramBot(settings, http_client=client)
+            await bot.send_message(999, "<pre>Data  Valor\n22/12  R$ 3,00</pre>")
+
+    asyncio.run(scenario())
+    assert sent[0]["parse_mode"] == "HTML"
+    assert sent[0]["text"].startswith("<pre>")
+
+
 def test_bot_help_command_does_not_call_api():
     sent: list[dict] = []
     api_called = False

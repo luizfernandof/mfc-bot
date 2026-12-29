@@ -73,23 +73,51 @@ class TelegramBot:
         return data
 
     @staticmethod
-    def _split_message(text: str) -> list[str]:
+    def _parse_mode(text: str) -> str | None:
+        return "HTML" if "<pre>" in text or "<b>" in text else None
+
+    @classmethod
+    def _split_message(cls, text: str) -> list[str]:
         text = text or ""
-        return [
-            text[i : i + MAX_MESSAGE_LENGTH]
-            for i in range(0, max(len(text), 1), MAX_MESSAGE_LENGTH)
-        ]
+        if len(text) <= MAX_MESSAGE_LENGTH:
+            return [text]
+        if "<pre>" not in text:
+            return [
+                text[i : i + MAX_MESSAGE_LENGTH]
+                for i in range(0, max(len(text), 1), MAX_MESSAGE_LENGTH)
+            ]
+
+        chunks: list[str] = []
+        current = ""
+        inside_pre = False
+        for line in text.splitlines(keepends=True):
+            closing = "</pre>" if inside_pre else ""
+            if len(current) + len(line) + len(closing) > MAX_MESSAGE_LENGTH:
+                chunks.append(current + closing)
+                current = ("<pre>" if inside_pre else "") + line
+            else:
+                current += line
+            if "<pre>" in line:
+                inside_pre = True
+            if "</pre>" in line:
+                inside_pre = False
+        if current or not chunks:
+            chunks.append(current)
+        return chunks
 
     async def send_message(self, chat_id: int | str, text: str) -> int | None:
         first_message_id: int | None = None
         for chunk in self._split_message(text):
+            params: dict[str, Any] = {
+                "chat_id": chat_id,
+                "text": chunk,
+                "disable_web_page_preview": True,
+            }
+            parse_mode = self._parse_mode(chunk)
+            if parse_mode:
+                params["parse_mode"] = parse_mode
             try:
-                data = await self.call(
-                    "sendMessage",
-                    chat_id=chat_id,
-                    text=chunk,
-                    disable_web_page_preview=True,
-                )
+                data = await self.call("sendMessage", **params)
             except Exception as exc:
                 logger.warning("Falha ao enviar mensagem para %s: %s", chat_id, exc)
                 continue
@@ -104,14 +132,17 @@ class TelegramBot:
     async def edit_message(
         self, chat_id: int | str, message_id: int, text: str
     ) -> bool:
+        params: dict[str, Any] = {
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "text": text,
+            "disable_web_page_preview": True,
+        }
+        parse_mode = self._parse_mode(text)
+        if parse_mode:
+            params["parse_mode"] = parse_mode
         try:
-            await self.call(
-                "editMessageText",
-                chat_id=chat_id,
-                message_id=message_id,
-                text=text,
-                disable_web_page_preview=True,
-            )
+            await self.call("editMessageText", **params)
             return True
         except Exception as exc:
             logger.warning(

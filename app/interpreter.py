@@ -875,7 +875,8 @@ class Interpreter:
             )
             totalizer = (
                 f"{SEPARATOR}\n"
-                f"💸 TOTAL DE DESPESAS ({len(content)}): {brl(total_amount)}"
+                f"<b>💸 TOTAL DE DESPESAS ({len(content)}): "
+                f"{brl(total_amount)}</b>"
             )
         elif intent.type == "INCOME":
             total_amount = sum(
@@ -883,7 +884,8 @@ class Interpreter:
             )
             totalizer = (
                 f"{SEPARATOR}\n"
-                f"💰 TOTAL DE RECEITAS ({len(content)}): {brl(total_amount)}"
+                f"<b>💰 TOTAL DE RECEITAS ({len(content)}): "
+                f"{brl(total_amount)}</b>"
             )
         else:
             income = sum(
@@ -904,14 +906,14 @@ class Interpreter:
             )
             totalizer = (
                 f"{SEPARATOR}\n"
-                f"💰 Receitas: {brl(income)}\n"
+                f"<b>💰 Receitas: {brl(income)}\n"
                 f"💸 Despesas: {brl(expense)}\n"
-                f"⚖️ Saldo: {brl(income - expense)}"
+                f"⚖️ Saldo: {brl(income - expense)}</b>"
             )
 
         reply = (
             f"{title}\n{SEPARATOR}\n🔎 {total} {qty_label}\n\n"
-            f"{table}\n{totalizer}{footer}"
+            f"<pre>{table}</pre>\n{totalizer}{footer}"
         )
         return ChatResponse(reply=reply, action="list_transactions")
 

@@ -786,7 +786,9 @@ def test_fast_monthly_expenses_does_not_call_llm():
     assert response.action == "list_transactions"
     assert "💸 Despesas — 12/2026" in response.reply
     assert "🔎 1 transação encontrada" in response.reply
-    assert "# | 📅 Data | 📝 Descrição | 🏷️ Categoria | 💰 Valor" in response.reply
+    assert "<pre>" in response.reply and "</pre>" in response.reply
+    assert "Data  Descrição" in response.reply
+    assert "Categoria" in response.reply and "Valor" in response.reply
     assert "Mercado" in response.reply
     assert "💸 TOTAL DE DESPESAS (1): R$ 200,00" in response.reply
     assert "Salário" not in response.reply

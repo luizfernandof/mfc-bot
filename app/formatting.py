@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 import unicodedata
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -45,30 +46,63 @@ def transaction_amount(tx: dict[str, Any]) -> Decimal:
         return Decimal("0")
 
 
-def _table_cell(value: Any) -> str:
-    text = str(value if value is not None else "-")
-    text = " ".join(text.split())
-    return text.replace("|", "/") or "-"
+def _short_date(value: Any) -> str:
+    if not value:
+        return "-"
+    try:
+        if isinstance(value, date):
+            parsed = value
+        else:
+            parsed = date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return str(value)
+    return parsed.strftime("%d/%m")
+
+
+def _fit_cell(value: Any, width: int, align: str = "left") -> str:
+    text = " ".join(str(value if value is not None else "-").split())
+    if len(text) > width:
+        text = text[: max(0, width - 1)] + "…"
+    return text.ljust(width) if align == "left" else text.rjust(width)
+
+
+def _short_category(value: Any) -> str:
+    text = " ".join(str(value if value is not None else "-").split())
+    if text.lower().startswith("cartão "):
+        return text[7:]
+    return text
 
 
 def format_transactions_table(transactions: list[dict[str, Any]]) -> str:
-    """Monta tabela em texto ordenada do menor para o maior valor."""
+    """Monta tabela monoespaçada ordenada do menor para o maior valor."""
     ordered = sorted(transactions, key=transaction_amount)
+    widths = (4, 5, 18, 12, 11)
     lines = [
-        "# | 📅 Data | 📝 Descrição | 🏷️ Categoria | 💰 Valor",
-        SEPARATOR,
+        " ".join(
+            (
+                "#".ljust(widths[0]),
+                "Data".ljust(widths[1]),
+                "Descrição".ljust(widths[2]),
+                "Categoria".ljust(widths[3]),
+                "Valor".rjust(widths[4]),
+            )
+        ),
+        " ".join("-" * width for width in widths),
     ]
     for tx in ordered:
-        tx_id = tx.get("id", "?")
-        tx_date = fmt_date(tx.get("date"))
-        description = _table_cell(tx.get("description") or "-")
-        category = _table_cell(
-            tx.get("categoryName") or tx.get("category") or "-"
+        cells = (
+            _fit_cell(tx.get("id", "?"), widths[0]),
+            _fit_cell(_short_date(tx.get("date")), widths[1]),
+            _fit_cell(tx.get("description") or "-", widths[2]),
+            _fit_cell(
+                _short_category(
+                    tx.get("categoryName") or tx.get("category") or "-"
+                ),
+                widths[3],
+            ),
+            _fit_cell(brl(tx.get("amount")), widths[4], align="right"),
         )
-        lines.append(
-            f"{tx_id} | {tx_date} | {description} | {category} | "
-            f"{brl(tx.get('amount'))}"
-        )
+        lines.append(html.escape(" ".join(cells), quote=False))
     return "\n".join(lines)
 
 
