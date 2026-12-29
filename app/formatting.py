@@ -38,6 +38,40 @@ def fmt_date(value: Any) -> str:
     return parsed.strftime("%d/%m/%Y")
 
 
+def transaction_amount(tx: dict[str, Any]) -> Decimal:
+    try:
+        return Decimal(str(tx.get("amount") if tx.get("amount") is not None else 0))
+    except (InvalidOperation, ValueError):
+        return Decimal("0")
+
+
+def _table_cell(value: Any) -> str:
+    text = str(value if value is not None else "-")
+    text = " ".join(text.split())
+    return text.replace("|", "/") or "-"
+
+
+def format_transactions_table(transactions: list[dict[str, Any]]) -> str:
+    """Monta tabela em texto ordenada do menor para o maior valor."""
+    ordered = sorted(transactions, key=transaction_amount)
+    lines = [
+        "# | 📅 Data | 📝 Descrição | 🏷️ Categoria | 💰 Valor",
+        SEPARATOR,
+    ]
+    for tx in ordered:
+        tx_id = tx.get("id", "?")
+        tx_date = fmt_date(tx.get("date"))
+        description = _table_cell(tx.get("description") or "-")
+        category = _table_cell(
+            tx.get("categoryName") or tx.get("category") or "-"
+        )
+        lines.append(
+            f"{tx_id} | {tx_date} | {description} | {category} | "
+            f"{brl(tx.get('amount'))}"
+        )
+    return "\n".join(lines)
+
+
 def type_label(value: str | None) -> str:
     return "receita" if value == "INCOME" else "despesa"
 

@@ -18,7 +18,9 @@ from app.formatting import (
     fmt_date,
     format_transaction_card,
     format_transaction_line,
+    format_transactions_table,
     normalize_text,
+    transaction_amount,
     type_icon,
     type_label,
 )
@@ -862,14 +864,54 @@ class Interpreter:
             title += f" — {year}"
 
         qty_label = "transação encontrada" if total == 1 else "transações encontradas"
-        cards = [format_transaction_card(tx) for tx in content]
-        body = "\n\n".join(cards)
+        table = format_transactions_table(content)
         footer = ""
         if total > len(content):
-            footer = f"\n\n📌 Mostrando {len(content)} de {total}."
+            footer = f"\n📌 Mostrando {len(content)} de {total}."
+
+        if intent.type == "EXPENSE":
+            total_amount = sum(
+                (transaction_amount(tx) for tx in content), Decimal("0")
+            )
+            totalizer = (
+                f"{SEPARATOR}\n"
+                f"💸 TOTAL DE DESPESAS ({len(content)}): {brl(total_amount)}"
+            )
+        elif intent.type == "INCOME":
+            total_amount = sum(
+                (transaction_amount(tx) for tx in content), Decimal("0")
+            )
+            totalizer = (
+                f"{SEPARATOR}\n"
+                f"💰 TOTAL DE RECEITAS ({len(content)}): {brl(total_amount)}"
+            )
+        else:
+            income = sum(
+                (
+                    transaction_amount(tx)
+                    for tx in content
+                    if tx.get("type") == "INCOME"
+                ),
+                Decimal("0"),
+            )
+            expense = sum(
+                (
+                    transaction_amount(tx)
+                    for tx in content
+                    if tx.get("type") != "INCOME"
+                ),
+                Decimal("0"),
+            )
+            totalizer = (
+                f"{SEPARATOR}\n"
+                f"💰 Receitas: {brl(income)}\n"
+                f"💸 Despesas: {brl(expense)}\n"
+                f"⚖️ Saldo: {brl(income - expense)}"
+            )
+
         reply = (
             f"{title}\n{SEPARATOR}\n🔎 {total} {qty_label}\n\n"
-            f"{body}{footer}"
+            f"{table}\n{totalizer}{footer}"
         )
         return ChatResponse(reply=reply, action="list_transactions")
 

@@ -786,7 +786,9 @@ def test_fast_monthly_expenses_does_not_call_llm():
     assert response.action == "list_transactions"
     assert "💸 Despesas — 12/2026" in response.reply
     assert "🔎 1 transação encontrada" in response.reply
+    assert "# | 📅 Data | 📝 Descrição | 🏷️ Categoria | 💰 Valor" in response.reply
     assert "Mercado" in response.reply
+    assert "💸 TOTAL DE DESPESAS (1): R$ 200,00" in response.reply
     assert "Salário" not in response.reply
     assert "Gasolina" not in response.reply
     assert mfc.list_calls == [
@@ -828,6 +830,88 @@ def test_list_transactions_fetches_all_pages():
     assert "Despesa 22" in response.reply
     assert "Mostrando" not in response.reply
     assert [call["page"] for call in mfc.list_calls] == [0, 1, 2]
+    assert ollama.calls == []
+
+
+def test_list_transactions_table_sorts_ascending_and_totals():
+    transactions = [
+        {
+            "id": 1,
+            "description": "Maior",
+            "amount": 300,
+            "date": "2026-12-05",
+            "type": "EXPENSE",
+            "categoryName": "Cartão Caixa",
+        },
+        {
+            "id": 2,
+            "description": "Menor",
+            "amount": 50,
+            "date": "2026-12-06",
+            "type": "EXPENSE",
+            "categoryName": "Pix",
+        },
+        {
+            "id": 3,
+            "description": "Meio",
+            "amount": 100,
+            "date": "2026-12-07",
+            "type": "EXPENSE",
+            "categoryName": "Cartão Inter",
+        },
+    ]
+    interpreter, _, _, _ = make_interpreter(transactions=transactions)
+    response = asyncio.run(
+        interpreter.handle_message(
+            "QUAIS FORAM AS DESPESAS DESSE MES", "chat-1"
+        )
+    )
+
+    reply = response.reply
+    assert reply.index("50,00") < reply.index("100,00") < reply.index("300,00")
+    assert reply.index("Menor") < reply.index("Meio") < reply.index("Maior")
+    assert "💸 TOTAL DE DESPESAS (3): R$ 450,00" in reply
+
+
+def test_list_income_table_sorts_ascending_and_totals():
+    transactions = [
+        {
+            "id": 1,
+            "description": "Bônus",
+            "amount": 1500,
+            "date": "2026-12-01",
+            "type": "INCOME",
+            "categoryName": "Salário",
+        },
+        {
+            "id": 2,
+            "description": "Salário",
+            "amount": 3500,
+            "date": "2026-12-05",
+            "type": "INCOME",
+            "categoryName": "Salário",
+        },
+        {
+            "id": 3,
+            "description": "Gasto",
+            "amount": 100,
+            "date": "2026-12-06",
+            "type": "EXPENSE",
+            "categoryName": "Pix",
+        },
+    ]
+    interpreter, _, ollama, _ = make_interpreter(transactions=transactions)
+    response = asyncio.run(
+        interpreter.handle_message(
+            "QUAIS FORAM AS RECEITAS DESSE MES", "chat-1"
+        )
+    )
+
+    reply = response.reply
+    assert "💰 Receitas — 12/2026" in reply
+    assert reply.index("Bônus") < reply.index("Salário")
+    assert "Gasto" not in reply
+    assert "💰 TOTAL DE RECEITAS (2): R$ 5.000,00" in reply
     assert ollama.calls == []
 
 
